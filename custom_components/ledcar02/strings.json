@@ -1,0 +1,23 @@
+{
+  "title": "LEDCAR-02",
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "confirm": {
+        "title": "Add LEDCAR-02",
+        "description": "Add {name} ({address}) as an RGB light? Confirm that this is your controller. Close the LED LAMP app before controlling it."
+      },
+      "user": {
+        "title": "Select your LEDCAR-02",
+        "description": "Select your controller by name and Bluetooth address.",
+        "data": {"address": "Controller"}
+      }
+    },
+    "abort": {
+      "already_configured": "This controller is already configured.",
+      "already_in_progress": "Setup is already in progress. Check your discovered devices.",
+      "unsupported": "The Bluetooth name does not match LEDCAR-02.",
+      "no_devices_found": "No new connectable LEDCAR-02 found. Close LED LAMP, check the active Bluetooth proxy, then power cycle the controller and retry."
+    }
+  }
+}
