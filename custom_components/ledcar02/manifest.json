@@ -1,12 +1,14 @@
 {
   "domain": "ledcar02",
   "name": "LEDCAR-02",
-  "version": "0.2.1",
   "bluetooth": [
     {
       "local_name": "LEDCAR-02*",
       "connectable": true
     }
+  ],
+  "codeowners": [
+    "@petdono"
   ],
   "config_flow": true,
   "dependencies": [
@@ -15,9 +17,7 @@
   "documentation": "https://github.com/petdono/ledcar02-ha",
   "integration_type": "device",
   "iot_class": "assumed_state",
-  "codeowners": [
-    "@petdono"
-  ],
+  "issue_tracker": "https://github.com/petdono/ledcar02-ha/issues",
   "requirements": [],
-  "issue_tracker": "https://github.com/petdono/ledcar02-ha/issues"
+  "version": "0.2.1"
 }

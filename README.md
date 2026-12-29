@@ -109,7 +109,17 @@ Home Assistant shows the last command sent successfully. It starts with unknown 
 
 Version **0.2.1** uses the nine-byte compact LEDCAR-02 format on service `FFE0`, characteristic `FFE1`. Byte 7 (zero-based) selects LED 1 or LED 2. Versions before 0.2.0 left this byte at `FF`. Each frame ends in `BF`.
 
-The strand selectors and 211 entries in the DMX mode table were checked against LED LAMP for Android 4.3.5. These are offline checks. Firmware and physical output behavior still need hardware testing. This integration targets LEDCAR-02 only.
+The strand selectors and 211 entries in the DMX mode table were checked against LED LAMP for Android 4.3.5. The integration targets LEDCAR-02 only.
+
+### Hardware verification
+
+The maintainer tested v0.2.1 on a dual-output LEDCAR-02 and confirmed that both strands work independently, including the full RGB range, all listed effects, speed, brightness and off/on brightness restoration. This report covers the tested controller. Other firmware versions and LEDDMX models have not been verified here.
+
+### Development and credits
+
+See the [contribution guide](CONTRIBUTING.md) and [validation runs](https://github.com/petdono/ledcar02-ha/actions). The integration is available under the [MIT license](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for the upstream notices and artwork credits.
+
+Thanks to [LycheeAPPF](https://github.com/LycheeAPPF/led-ble-car) for documenting the controller protocol and [chameleonbr](https://github.com/chameleonbr/LED_UNION) for the mode table.
 
 - [Controller protocol reference](https://github.com/LycheeAPPF/led-ble-car/blob/main/PROTOCOL.md) · [DMX mode table](https://github.com/chameleonbr/LED_UNION/blob/main/docs/protocol/dmx_model.tsv) · [Home Assistant Bluetooth](https://developers.home-assistant.io/docs/bluetooth/)
 - Run `python tests/check.py` in an isolated Python 3.12 environment with `bleak` and `voluptuous`. The tests simulate Home Assistant and the Bluetooth link.

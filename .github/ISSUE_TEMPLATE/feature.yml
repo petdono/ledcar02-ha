@@ -1,0 +1,11 @@
+name: Feature request
+description: Suggest a new LEDCAR-02 control or improvement.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: feature
+    attributes:
+      label: What would you like to control?
+      description: Describe your use case and how the controller behaves in LED LAMP, if applicable. Leave out device addresses.
+    validations:
+      required: true
