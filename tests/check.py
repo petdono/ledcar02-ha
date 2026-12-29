@@ -32,8 +32,9 @@ class HAError(Exception):
 bt = NS()
 sys.modules.update({
     "homeassistant": NS(config_entries=NS(ConfigFlow=Flow)),
-    "homeassistant.const": NS(Platform=NS(LIGHT="light")),
+    "homeassistant.const": NS(Platform=NS(LIGHT="light", NUMBER="number")),
     "homeassistant.components": NS(bluetooth=bt),
+    "homeassistant.components.number": NS(NumberEntity=object, NumberMode=NS(SLIDER="slider")),
     "homeassistant.components.light": NS(
         ATTR_BRIGHTNESS="brightness", ATTR_EFFECT="effect", ATTR_RGB_COLOR="rgb_color",
         ColorMode=NS(RGB="rgb"), LightEntity=object, LightEntityFeature=NS(EFFECT=4)),
@@ -41,21 +42,107 @@ sys.modules.update({
     "homeassistant.helpers.device_registry": NS(CONNECTION_BLUETOOTH="bt", DeviceInfo=dict),
     "bleak_retry_connector": NS(establish_connection=AsyncMock()),
 })
-from custom_components.ledcar02 import config_flow, light, protocol as p, transport
+from custom_components.ledcar02 import config_flow, light, number, protocol as p, transport
 from bleak.exc import BleakError
 
 
 class Checks(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.dev = NS(name="LEDCAR-02-xxxx", address="AA:BB:CC:DD:EE:FF")
-        self.light = light.LedcarLight(self.dev.address, self.dev.name)
-        self.light.hass = object()
+        self.controller = transport.Controller(self.dev.address)
+        self.light = light.LedcarLight(self.controller, self.dev.name, 1)
+        self.light.hass = NS(async_create_task=asyncio.create_task)
         self.light.async_write_ha_state = Mock()
         bt.async_ble_device_from_address = Mock(return_value=self.dev)
-        self.client = Mock(disconnect=AsyncMock(), write_gatt_char=AsyncMock())
+        self.client = Mock(is_connected=True, disconnect=AsyncMock(), write_gatt_char=AsyncMock())
         self.char = NS(properties=["write"])
         self.client.services.get_service.return_value.get_characteristic.return_value = self.char
         transport.establish_connection = AsyncMock(return_value=self.client)
+
+    async def asyncTearDown(self):
+        await self.controller.shutdown()
+
+    def test_effect_catalog(self):
+        self.assertEqual(len(p.EFFECTS), 212)
+        self.assertEqual(set(p.EFFECTS.values()), {None, 255, *range(1, 211)})
+        self.assertEqual(p.EFFECTS["Rainbow fade"], 81)
+        self.assertEqual(p.EFFECTS["Auto"], 255)
+
+    async def test_reuse(self):
+        await self.light.async_turn_on()
+        await self.light.async_turn_on(brightness=128)
+        await self.light.async_turn_on(rgb_color=(1,2,3))
+        transport.establish_connection.assert_awaited_once()
+        self.assertEqual([c.args[1][1] for c in self.client.write_gatt_char.await_args_list], [4,1,7])
+
+    async def test_retry(self):
+        await self.light.async_turn_on()
+        self.client.write_gatt_char.side_effect = [BleakError("stale"), None, None]
+        await self.light.async_turn_on(effect="Auto")
+        self.assertEqual(transport.establish_connection.await_count, 2)
+        self.client.write_gatt_char.assert_awaited_with(self.char, p.frame(3,255), response=True)
+
+    async def test_idle(self):
+        await self.light.async_turn_on()
+        first = self.controller._timer
+        await self.light.async_turn_off()
+        await self.controller._expire(first)
+        self.client.disconnect.assert_not_awaited()
+        await self.controller._expire(self.controller._timer)
+        self.client.disconnect.assert_awaited_once()
+        await self.light.async_turn_on()
+        self.assertEqual(transport.establish_connection.await_count, 2)
+
+    async def test_unload(self):
+        await self.light.async_turn_on()
+        timer = self.controller._timer
+        await self.controller.shutdown()
+        self.assertTrue(timer.cancelled())
+        self.client.disconnect.assert_awaited_once()
+
+    async def test_slider_burst(self):
+        await asyncio.gather(*(self.light.async_turn_on(brightness=n) for n in range(1, 41)))
+        self.assertEqual(self.light._attr_brightness, 40)
+        self.assertLessEqual(self.client.write_gatt_char.await_count, 3)
+
+    async def test_slider_order(self):
+        await asyncio.gather(self.light.async_turn_on(), self.light.async_turn_on(brightness=45),
+                             self.light.async_turn_off(), self.light.async_turn_on(brightness=60))
+        self.assertEqual([c.args[1][1] for c in self.client.write_gatt_char.await_args_list], [4,1,4,4,1])
+
+    async def test_two_lights_one_connection(self):
+        other = light.LedcarLight(self.controller, self.dev.name, 2)
+        other.hass = self.light.hass
+        other.async_write_ha_state = Mock()
+        self.assertEqual(self.light._attr_unique_id, self.dev.address)
+        self.assertNotEqual(other._attr_unique_id, self.light._attr_unique_id)
+        await asyncio.gather(self.light.async_turn_on(rgb_color=(255,0,0)),
+                             other.async_turn_on(rgb_color=(0,0,255)))
+        await other.async_turn_off()
+        packets = [c.args[1] for c in self.client.write_gatt_char.await_args_list]
+        self.assertEqual([pkt[7] for pkt in packets], [1,1,2,2,2])
+        self.assertEqual(packets[3].hex(), "7b070000ff00ff02bf")
+        self.assertTrue(self.light._attr_is_on)
+        self.assertFalse(other._attr_is_on)
+        transport.establish_connection.assert_awaited_once()
+
+    async def test_speed(self):
+        control = number.EffectSpeed(self.controller, self.dev.name, 2)
+        control.hass = self.light.hass
+        control.async_write_ha_state = Mock()
+        await control.async_set_native_value(55)
+        packet = self.client.write_gatt_char.await_args.args[1]
+        self.assertEqual(packet.hex(), "7b023700ffffff02bf")
+        self.assertEqual(control._attr_native_value, 55)
+
+    def test_all_outputs(self):
+        for channel in (1,2):
+            for name, mode in p.EFFECTS.items():
+                for pkt in p.commands(True,(1,2,3),64,name,strand=channel):
+                    self.assertEqual(len(pkt),9)
+                    self.assertEqual(pkt[-2:], bytes([channel,191]))
+        with self.assertRaises(ValueError):
+            p.commands(False, strand=3)
 
     def test_metadata(self):
         self.assertEqual(json.loads((base / "manifest.json").read_text())["domain"], "ledcar02")
@@ -64,13 +151,13 @@ class Checks(unittest.IsolatedAsyncioTestCase):
 
     def test_packets(self):
         self.assertEqual([v.hex() for v in p.commands(True, (1, 2, 3), 128)],
-                         ["7b0401ffffffffffbf", "7b0701020300ffffbf", "7b013200ffffffffbf"])
-        self.assertEqual(p.commands(False)[0].hex(), "7b0400ffffffffffbf")
+                         ["7b0401ffffffff01bf", "7b0701020300ff01bf", "7b013200ffffff01bf"])
+        self.assertEqual(p.commands(False)[0].hex(), "7b0400ffffffff01bf")
         for i in range(1, 256):
             self.assertTrue(1 <= p.commands(True, brightness=i)[1][2] <= 100)
         for name, mode in p.EFFECTS.items():
             if mode:
-                self.assertEqual(p.commands(True, effect=name)[1], bytes([123,3,mode,255,255,255,255,255,191]))
+                self.assertEqual(p.commands(True, effect=name)[1], bytes([123,3,mode,255,255,255,255,1,191]))
 
     async def test_discovery(self):
         flow = config_flow.LedcarFlow()
@@ -91,7 +178,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         await self.light.async_turn_on(rgb_color=(16,32,64), brightness=128)
         self.assertEqual(self.light._attr_effect, "Solid")
         self.assertEqual(self.client.write_gatt_char.await_count, 3)
-        self.client.disconnect.assert_awaited_once()
+        self.client.disconnect.assert_not_awaited()
         self.client.services.get_service.assert_called_with(p.SERVICE)
 
     async def test_effect_without_response(self):

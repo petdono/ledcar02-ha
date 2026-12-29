@@ -5,16 +5,15 @@ from homeassistant.components.light import (
 )
 from homeassistant.helpers.device_registry import CONNECTION_BLUETOOTH, DeviceInfo
 from .protocol import EFFECTS, commands
-from .transport import send
+
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities([LedcarLight(entry.data["address"], entry.title)])
+    async_add_entities([LedcarLight(entry.runtime_data, entry.title, n) for n in (1, 2)])
 
 
 class LedcarLight(LightEntity):
     _attr_has_entity_name = True
-    _attr_name = None
     _attr_should_poll = False
     _attr_assumed_state = True
     _attr_supported_color_modes = {ColorMode.RGB}
@@ -26,17 +25,27 @@ class LedcarLight(LightEntity):
     _attr_brightness = None
     _attr_effect = None
 
-    def __init__(self, address, name):
-        self._address = address
+    def __init__(self, controller, name, strand):
+        self._controller = controller
+        self._strand = strand
+        self._attr_name = f"LED {strand}"
         self._lock = asyncio.Lock()
-        self._attr_unique_id = address
+        self._pending = None
+        address = controller.address
+        # Keep the registered light from 0.1.x so automations keep working.
+        self._attr_unique_id = address if strand == 1 else f"{address}_led2"
         self._attr_device_info = DeviceInfo(
             connections={(CONNECTION_BLUETOOTH, address)}, name=name, model="LEDCAR-02"
         )
 
+    async def _send(self, frames):
+        return await self._controller.send(self.hass, frames, already_on=self._attr_is_on)
+
     async def async_turn_off(self, **kwargs):
+        self._pending = None
         async with self._lock:
-            await send(self.hass, self._address, commands(False))
+            if not await self._send(commands(False, strand=self._strand)):
+                return
             self._attr_is_on = False
             self.async_write_ha_state()
 
@@ -45,7 +54,19 @@ class LedcarLight(LightEntity):
         if level == 0:
             await self.async_turn_off()
             return
+        # When a slider floods the queue, discard intermediate pending values.
+        # Preserve ordering across power, scene and effect changes.
+        keys = frozenset(kwargs)
+        slider = keys in ({ATTR_RGB_COLOR}, {ATTR_BRIGHTNESS}, {ATTR_RGB_COLOR, ATTR_BRIGHTNESS})
+        pending = {"keys": keys, "skip": False}
+        if slider and self._pending and self._pending["keys"] == keys:
+            self._pending["skip"] = True
+        self._pending = pending if slider else None
         async with self._lock:
+            if pending["skip"]:
+                return
+            if self._pending is pending:
+                self._pending = None
             rgb = kwargs.get(ATTR_RGB_COLOR)
             effect = kwargs.get(ATTR_EFFECT)
             if effect == "Solid":
@@ -54,7 +75,8 @@ class LedcarLight(LightEntity):
                 rgb = None
             elif rgb is not None:
                 effect = "Solid"
-            await send(self.hass, self._address, commands(True, rgb, level, effect))
+            if not await self._send(commands(True, rgb, level, effect, strand=self._strand)):
+                return
             self._attr_is_on = True
             if level is not None:
                 self._attr_brightness = level

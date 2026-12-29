@@ -1,7 +1,7 @@
 {
   "domain": "ledcar02",
   "name": "LEDCAR-02",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "bluetooth": [
     {
       "local_name": "LEDCAR-02*",

@@ -1,38 +1,114 @@
-# LEDCAR-02 for Home Assistant · 0.1.1
+![LEDCAR-02 Bluetooth RGB lighting for Home Assistant](docs/hero.svg)
+
+Control both strands of an **LEDCAR-02** from Home Assistant. Set a steady color on one strand and run a slow rainbow on the other. Everything runs locally over Bluetooth, including through an active ESPHome proxy.
+
+[![Add to HACS](docs/install.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=petdono&repository=ledcar02-ha&category=integration)
+
+[Installation](#installation) · [Strand controls](#strand-controls) · [Effects](#effects) · [Troubleshooting](#troubleshooting) · [Protocol notes](#protocol-notes)
+
+## Installation
+
+**Updating from 0.1.x?** Open this repository in HACS, select **Redownload** from the menu, choose `main` if prompted and restart Home Assistant. Your existing light keeps its registry ID and becomes LED 1. LED 2 and two effect speed sliders appear on the same device. Existing automations targeting the original light will address LED 1 only.
+
+For a new installation, start with the built-in **Bluetooth** integration and a local adapter or an ESPHome proxy with active connections enabled.
+
+1. Click **Add to HACS** above. Alternatively, open **HACS → ⋮ → Custom repositories**, enter `https://github.com/petdono/ledcar02-ha` and select **Integration**.
+2. Download **LEDCAR-02 RGB Light** and restart Home Assistant.
+3. Close LED LAMP on your phone. Power the controller and open **Settings → Devices & services**.
+4. Configure the discovered controller or choose **Add integration → LEDCAR-02** and select your device by name and address.
+
+<details>
+<summary>Manual installation</summary>
+
+Download the [source ZIP](https://github.com/petdono/ledcar02-ha/archive/refs/heads/main.zip). Extract it and copy the entire `custom_components/ledcar02` folder into the `custom_components` directory next to `configuration.yaml`. Verify that the manifest is at `/config/custom_components/ledcar02/manifest.json` on Home Assistant OS. Restart and continue from step 3. Keep only one copy of this integration.
+
+</details>
+
+## Strand controls
+
+| Entity | Controls |
+| --- | --- |
+| **LED 1** | Power, RGB, brightness and effect for output 1 |
+| **LED 2** | Power, RGB, brightness and effect for output 2 |
+| **LED 1 effect speed** | Animation speed for output 1, 0–100% |
+| **LED 2 effect speed** | Animation speed for output 2, 0–100% |
+
+**First test** — Set LED 1 to red and LED 2 to blue. Turn off LED 2. LED 1 should stay red. To operate both together, select both light entities in your automation.
+
+<details>
+<summary>Example automation actions for a solid light and a moving rainbow</summary>
+
+Replace the example entity IDs with the ones on your device page. Paste these into the YAML editor for a script.
+
+```yaml
+alias: Two strand evening lights
+sequence:
+  - action: light.turn_on
+    target:
+      entity_id: light.desk_led_1
+    data:
+      rgb_color: [255, 128, 44]
+      brightness_pct: 35
+  - action: light.turn_on
+    target:
+      entity_id: light.desk_led_2
+    data:
+      effect: Rainbow flow
+      brightness_pct: 40
+  - action: number.set_value
+    target:
+      entity_id: number.desk_led_2_effect_speed
+    data:
+      value: 25
+```
+
+</details>
+
+## Effects
+
+![Illustrative color patterns for rainbow flow, comet, blue on green and violet fade](docs/effects.svg)
+
+Choose from **210 numbered modes**, **Auto** and **Solid**. The controller generates the animation. Select a color or choose Solid to stop it. Solid uses the last RGB value sent by Home Assistant, or white if there is none.
+
+| Want to try… | Select |
+| --- | --- |
+| Smooth color transitions | Rainbow fade |
+| A moving trail | Rainbow comet |
+| Two colors in motion | 045 · Chase red/green forward |
+| A moving blue accent | 135 · Run blue on green forward |
+| A curtain that opens from the middle | 094 · Curtain open red |
+
+The seven original effect names still work in scenes and scripts. New numbered names use the controller's decimal IDs. The dropdown includes flashing modes, including strobe IDs 78–80. If flashing is a concern, avoid Auto and use a steady color.
+
+## Bluetooth behavior
+
+The first command opens a connection. Both strands share it for **45 seconds after the last command**. During that window, the integration skips redundant power packets when adjusting an active strand, uses fast writes when supported and drops superseded slider values waiting in line. The idle timer releases the proxy slot automatically.
+
+Home Assistant shows the last command sent successfully. It starts with unknown state and cannot detect changes made with a remote or phone. A successful Bluetooth write does not confirm a visible change.
+
+## Troubleshooting
+
+| Symptom | Try this |
+| --- | --- |
+| Only one light appears | Check that version 0.2.0 is installed, restart Home Assistant and inspect the device page. |
+| Neither light appears | Close LED LAMP and check for a connectable LEDCAR-02 advertisement and a free proxy slot. |
+| The app cannot connect | Stop sending HA commands for 45 seconds and try again. |
+| An effect looks different | Compare the decimal ID with the app. Firmware variants may use different patterns. |
+| Both strands change together | Run the red/blue test above and check whether the app controls the outputs separately. |
+| First action feels slow | Try a second adjustment immediately. Cold connections still require Bluetooth setup. |
+
+[Report an issue](https://github.com/petdono/ledcar02-ha/issues/new) with the Home Assistant version, controller model, operation and observed result. Remove personal details and Bluetooth addresses from logs before posting.
+
+## Protocol notes
+
+Version **0.2.0** uses the nine-byte compact LEDCAR-02 format on service `FFE0`, characteristic `FFE1`. Byte 7 (zero-based) selects LED 1 or LED 2. Earlier versions left this byte at `FF`. Each frame ends in `BF`.
+
+The strand selectors and 211 entries in the DMX mode table were checked against LED LAMP for Android 4.3.5. These are offline checks. Firmware and physical output behavior still need hardware testing. This integration targets LEDCAR-02 only.
+
+- [Controller protocol reference](https://github.com/LycheeAPPF/led-ble-car/blob/main/PROTOCOL.md) · [DMX mode table](https://github.com/chameleonbr/LED_UNION/blob/main/docs/protocol/dmx_model.tsv) · [Home Assistant Bluetooth](https://developers.home-assistant.io/docs/bluetooth/)
+- Run `python tests/check.py` in an isolated Python 3.12 environment with `bleak` and `voluptuous`. The tests simulate Home Assistant and the Bluetooth link.
+- Regenerate the SVGs with `python tools/artwork.py`. The generator draws the paths and patterns and downloads icons from [Font Awesome Free 6.7.2](https://fontawesome.com/). Icons © 2024 Fonticons, Inc., scaled and recolored under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 ## AI Disclaimer
 This repo is managed by an AI assistant. All content here is AI generated.
 QA testing is done on the files here, and the code inside this repo still serves a helpful purpose to me. Therefore, the use of AI is, in my opinion, justified. All the features are requested by me but I do not take any ownership of the code in this repo. Do whatever you want with it, just don't be stupid.
-
-Local custom integration for LEDCAR-02-xxxx and other controllers advertising LEDCAR-02 or LEDCAR-02-*. Adds one RGB light per controller. This is a community-style prototype, tested offline only. No cloud service or Generic Bluetooth integration needed.
-
-## Install through HACS
-
-[Add this repository to HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=petdono&repository=ledcar02-ha&category=integration)
-
-Alternatively open HACS → ⋮ → Custom repositories. Paste https://github.com/petdono/ledcar02-ha and choose Integration. Add it, download LEDCAR-02 RGB Light and restart Home Assistant. Continue at step 3 below. If an earlier manual copy is installed, back it up outside custom_components before installing. Keep only one copy of the integration.
-
-## Manual installation and setup
-
-1. Extract the ZIP on your computer. Copy the entire ledcar02 directory from custom_components into the custom_components directory next to your Home Assistant configuration.yaml. Create custom_components if missing. Verify the path is /config/custom_components/ledcar02/manifest.json on HA OS. Avoid a nested custom_components/custom_components folder. README.md and tests stay outside Home Assistant.
-2. Restart Home Assistant. Keep the controller powered, close LED LAMP on your phone, and disconnect any other Bluetooth client using this light. The built-in Bluetooth integration needs a local adapter or a reachable ESPHome proxy with active connections and a free slot.
-3. In Settings → Devices & services, select Configure on the discovered LEDCAR-02-xxxx. Alternatively use Add integration → LEDCAR-02 to pick from recently seen connectable controllers. Verify the name and address before confirming. No commands are sent on setup.
-4. Open the light. Start with Off, then On. Pick red at half brightness. Try green and blue, then Rainbow fade. Select Solid or a color to stop an effect. If the color has never been set, Solid defaults to white.
-
-## Behavior and troubleshooting
-
-- The entity tracks commands locally. It starts unknown at each restart and does not restore a previous output automatically. Remote controls and power loss can leave the displayed state stale. A successful Bluetooth write does not guarantee a visible response.
-- The controller handles animations. The seven presets are candidate SPI mode IDs from related hardware. Actual names and output routing may differ. This version does not independently address LED 1 and LED 2. Brightness uses percent with mode byte 0. If power works but brightness or modes do not, record the exact behavior and the LED LAMP mode that works.
-- Each command batch opens a connection and releases it. Allow a few seconds between changes. Avoid rapid slider movements while testing. A failed batch may have applied only some changes. Retry the desired color and brightness.
-- Missing device? Check the Bluetooth advertisement monitor, power cycle the controller, check proxy range and active slots, and retry discovery. If the integration is missing, verify the folder, restart HA and refresh the browser.
-- A missing writable FFE1 under FFE0 stops all writes. If this occurs, collect the service and characteristic list and Home Assistant logs under Settings → System → Logs. Do not guess other characteristics.
-- To remove, delete the integration entry, remove only the ledcar02 folder and restart HA.
-
-## Implementation notes
-
-Original Python implementation based on the published command descriptions. Only power, RGB, dimming and effect selection are implemented. Bluetooth and its Bleak dependencies come from Home Assistant. No changes to your ESPHome configuration are required if the proxy already supports active connections.
-
-- [Compact command format and candidate effect IDs](https://github.com/LycheeAPPF/led-ble-car/blob/main/PROTOCOL.md)
-- [Controller family notes](https://github.com/chameleonbr/LED_UNION)
-- [Home Assistant Bluetooth API](https://developers.home-assistant.io/docs/bluetooth/)
-
-To run the offline checks, use a separate Python 3.12 environment with bleak and voluptuous installed. From the extracted folder run `python tests/check.py`. Tests substitute Home Assistant and Bluetooth hardware with in-process doubles. They cannot establish real installation or firmware compatibility.
