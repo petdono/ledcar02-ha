@@ -1,4 +1,7 @@
 # LEDCAR-02 for Home Assistant · 0.1.1
+## AI Disclaimer
+This repo is managed by an AI assistant. All content here is AI generated.
+QA testing is done on the files here, and the code inside this repo still serves a helpful purpose to me. Therefore, the use of AI is, in my opinion, justified. All the features are requested by me but I do not take any ownership of the code in this repo. Do whatever you want with it, just don't be stupid.
 
 Local custom integration for LEDCAR-02-xxxx and other controllers advertising LEDCAR-02 or LEDCAR-02-*. Adds one RGB light per controller. This is a community-style prototype, tested offline only. No cloud service or Generic Bluetooth integration needed.
 
