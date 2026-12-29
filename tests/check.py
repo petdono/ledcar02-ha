@@ -68,12 +68,46 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(p.EFFECTS["Rainbow fade"], 81)
         self.assertEqual(p.EFFECTS["Auto"], 255)
 
+    def packets(self):
+        return [call.args[1] for call in self.client.write_gatt_char.await_args_list]
+
+    async def test_soft_toggle_after_disconnect(self):
+        await self.light.async_turn_on(brightness=102, effect="Rainbow fade")
+        await self.light.async_turn_off()
+        self.assertFalse(self.light._attr_is_on)
+        await self.controller._expire(self.controller._timer)
+        await self.light.async_turn_on()
+        self.assertEqual([f[1] for f in self.packets()], [4,3,1,1,1])
+        self.assertEqual([f[2] for f in self.packets()[-3:]], [40,0,40])
+        self.assertEqual(self.light._attr_effect, "Rainbow fade")
+        self.assertTrue(self.light._attr_is_on)
+
+    async def test_off_before_first_wake(self):
+        await self.light.async_turn_off()
+        await self.light.async_turn_on()
+        await self.light.async_turn_on()
+        self.assertEqual([f[1:3].hex() for f in self.packets()], ["0100","0401","0164"])
+
+    async def test_strand_levels(self):
+        other = light.LedcarLight(self.controller, self.dev.name, 2)
+        other.hass = self.light.hass
+        other.async_write_ha_state = Mock()
+        await self.light.async_turn_on(brightness=51)
+        await other.async_turn_on(brightness=204)
+        await self.light.async_turn_on(brightness=0)
+        await other.async_turn_off()
+        await self.light.async_turn_on(brightness=153)
+        await other.async_turn_on(rgb_color=(1,2,3))
+        self.assertEqual([(f[7], f[2]) for f in self.packets() if f[1] == 1],
+                         [(1,20),(2,80),(1,0),(2,0),(1,60),(2,80)])
+        self.assertEqual(sum(f[1] == 4 for f in self.packets()), 2)
+
     async def test_reuse(self):
         await self.light.async_turn_on()
         await self.light.async_turn_on(brightness=128)
         await self.light.async_turn_on(rgb_color=(1,2,3))
         transport.establish_connection.assert_awaited_once()
-        self.assertEqual([c.args[1][1] for c in self.client.write_gatt_char.await_args_list], [4,1,7])
+        self.assertEqual([c.args[1][1] for c in self.client.write_gatt_char.await_args_list], [4,1,1,7])
 
     async def test_retry(self):
         await self.light.async_turn_on()
@@ -108,7 +142,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
     async def test_slider_order(self):
         await asyncio.gather(self.light.async_turn_on(), self.light.async_turn_on(brightness=45),
                              self.light.async_turn_off(), self.light.async_turn_on(brightness=60))
-        self.assertEqual([c.args[1][1] for c in self.client.write_gatt_char.await_args_list], [4,1,4,4,1])
+        self.assertEqual([c.args[1][1] for c in self.client.write_gatt_char.await_args_list], [4,1,1,1,1])
 
     async def test_two_lights_one_connection(self):
         other = light.LedcarLight(self.controller, self.dev.name, 2)
@@ -120,8 +154,8 @@ class Checks(unittest.IsolatedAsyncioTestCase):
                              other.async_turn_on(rgb_color=(0,0,255)))
         await other.async_turn_off()
         packets = [c.args[1] for c in self.client.write_gatt_char.await_args_list]
-        self.assertEqual([pkt[7] for pkt in packets], [1,1,2,2,2])
-        self.assertEqual(packets[3].hex(), "7b070000ff00ff02bf")
+        self.assertEqual([pkt[7] for pkt in packets], [1,1,1,2,2,2,2])
+        self.assertEqual(packets[4].hex(), "7b070000ff00ff02bf")
         self.assertTrue(self.light._attr_is_on)
         self.assertFalse(other._attr_is_on)
         transport.establish_connection.assert_awaited_once()
@@ -152,7 +186,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
     def test_packets(self):
         self.assertEqual([v.hex() for v in p.commands(True, (1, 2, 3), 128)],
                          ["7b0401ffffffff01bf", "7b0701020300ff01bf", "7b013200ffffff01bf"])
-        self.assertEqual(p.commands(False)[0].hex(), "7b0400ffffffff01bf")
+        self.assertEqual(p.commands(False)[0].hex(), "7b010000ffffff01bf")
         for i in range(1, 256):
             self.assertTrue(1 <= p.commands(True, brightness=i)[1][2] <= 100)
         for name, mode in p.EFFECTS.items():
@@ -184,7 +218,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
     async def test_effect_without_response(self):
         self.char.properties = ["write-without-response"]
         await self.light.async_turn_on(effect="Rainbow fade")
-        self.client.write_gatt_char.assert_awaited_with(self.char, p.frame(3,81), response=False)
+        self.client.write_gatt_char.assert_any_await(self.char, p.frame(3,81), response=False)
         await self.light.async_turn_on(brightness=0)
         self.assertFalse(self.light._attr_is_on)
 
@@ -210,7 +244,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
 
     async def test_sequence(self):
         await asyncio.gather(self.light.async_turn_on(rgb_color=(255,0,0)), self.light.async_turn_off())
-        self.assertEqual([c.args[1][1] for c in self.client.write_gatt_char.await_args_list],[4,7,4])
+        self.assertEqual([c.args[1][1] for c in self.client.write_gatt_char.await_args_list],[4,7,1,1])
         self.assertFalse(self.light._attr_is_on)
 
 

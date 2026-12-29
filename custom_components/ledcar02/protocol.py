@@ -17,10 +17,10 @@ def speed(value, strand):
     return frame(2, int(value), 0, strand=strand)
 
 
-def commands(on, rgb=None, brightness=None, effect=None, *, strand=1):
+def commands(on, rgb=None, brightness=None, effect=None, *, strand=1, wake=True):
     if not on or brightness == 0:
-        return [frame(4, 0, strand=strand)]
-    frames = [frame(4, 1, strand=strand)]
+        return [frame(1, 0, 0, strand=strand)]
+    frames = [frame(4, 1, strand=strand)] if wake else []
     if effect and effect != "Solid":
         frames.append(frame(3, EFFECTS[effect], strand=strand))
     elif rgb is not None:

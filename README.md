@@ -8,7 +8,7 @@ Control both strands of an **LEDCAR-02** from Home Assistant. Set a steady color
 
 ## Installation
 
-**Updating from 0.1.x?** Open this repository in HACS, select **Redownload** from the menu, choose `main` if prompted and restart Home Assistant. Your existing light keeps its registry ID and becomes LED 1. LED 2 and two effect speed sliders appear on the same device. Existing automations targeting the original light will address LED 1 only.
+**Updating?** Open this repository in HACS, select **Redownload** from the menu, choose `main` if prompted and restart Home Assistant. Your existing light keeps its registry ID and becomes LED 1. LED 2 and two effect speed sliders appear on the same device. Existing automations targeting the original light will address LED 1 only.
 
 For a new installation, start with the built-in **Bluetooth** integration and a local adapter or an ESPHome proxy with active connections enabled.
 
@@ -80,6 +80,12 @@ Choose from **210 numbered modes**, **Auto** and **Solid**. The controller gener
 
 The seven original effect names still work in scenes and scripts. New numbered names use the controller's decimal IDs. The dropdown includes flashing modes, including strobe IDs 78–80. If flashing is a concern, avoid Auto and use a steady color.
 
+## On and off without the startup animation
+
+Off sends **0% brightness** to the selected strand and leaves its controller awake. On restores the last nonzero brightness for that strand unless you choose a new level. The integration remembers this level until it reloads. A Bluetooth disconnect alone does not reset it.
+
+The first On after setup or a Home Assistant restart sends a power-on command and can still play the animation. With no saved level it defaults to 100%. If the remote turns a strand fully off, use the remote to wake it or reload the integration and turn it on again. Dimming to zero still consumes standby power.
+
 ## Bluetooth behavior
 
 The first command opens a connection. Both strands share it for **45 seconds after the last command**. During that window, the integration skips redundant power packets when adjusting an active strand, uses fast writes when supported and drops superseded slider values waiting in line. The idle timer releases the proxy slot automatically.
@@ -90,7 +96,7 @@ Home Assistant shows the last command sent successfully. It starts with unknown 
 
 | Symptom | Try this |
 | --- | --- |
-| Only one light appears | Check that version 0.2.0 is installed, restart Home Assistant and inspect the device page. |
+| Only one light appears | Check that version 0.2.1 is installed, restart Home Assistant and inspect the device page. |
 | Neither light appears | Close LED LAMP and check for a connectable LEDCAR-02 advertisement and a free proxy slot. |
 | The app cannot connect | Stop sending HA commands for 45 seconds and try again. |
 | An effect looks different | Compare the decimal ID with the app. Firmware variants may use different patterns. |
@@ -101,7 +107,7 @@ Home Assistant shows the last command sent successfully. It starts with unknown 
 
 ## Protocol notes
 
-Version **0.2.0** uses the nine-byte compact LEDCAR-02 format on service `FFE0`, characteristic `FFE1`. Byte 7 (zero-based) selects LED 1 or LED 2. Earlier versions left this byte at `FF`. Each frame ends in `BF`.
+Version **0.2.1** uses the nine-byte compact LEDCAR-02 format on service `FFE0`, characteristic `FFE1`. Byte 7 (zero-based) selects LED 1 or LED 2. Versions before 0.2.0 left this byte at `FF`. Each frame ends in `BF`.
 
 The strand selectors and 211 entries in the DMX mode table were checked against LED LAMP for Android 4.3.5. These are offline checks. Firmware and physical output behavior still need hardware testing. This integration targets LEDCAR-02 only.
 

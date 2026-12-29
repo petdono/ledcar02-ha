@@ -1,4 +1,4 @@
-"""One optimistic RGB light per controller. No writes during setup."""
+"""One optimistic RGB light per strand. No writes during setup."""
 import asyncio
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS, ATTR_EFFECT, ATTR_RGB_COLOR, ColorMode, LightEntity, LightEntityFeature,
@@ -28,6 +28,8 @@ class LedcarLight(LightEntity):
     def __init__(self, controller, name, strand):
         self._controller = controller
         self._strand = strand
+        # Power state is independent of the BLE session and HA's logical on/off.
+        self._awake = False
         self._attr_name = f"LED {strand}"
         self._lock = asyncio.Lock()
         self._pending = None
@@ -39,7 +41,7 @@ class LedcarLight(LightEntity):
         )
 
     async def _send(self, frames):
-        return await self._controller.send(self.hass, frames, already_on=self._attr_is_on)
+        return await self._controller.send(self.hass, frames)
 
     async def async_turn_off(self, **kwargs):
         self._pending = None
@@ -75,8 +77,12 @@ class LedcarLight(LightEntity):
                 rgb = None
             elif rgb is not None:
                 effect = "Solid"
-            if not await self._send(commands(True, rgb, level, effect, strand=self._strand)):
+            if level is None and self._attr_is_on is not True:
+                level = self._attr_brightness or 255
+            frames = commands(True, rgb, level, effect, strand=self._strand, wake=not self._awake)
+            if not frames or not await self._send(frames):
                 return
+            self._awake = True
             self._attr_is_on = True
             if level is not None:
                 self._attr_brightness = level

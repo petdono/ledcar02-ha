@@ -49,7 +49,7 @@ class Session:
         if not self.char or not {"write", "write-without-response"}.intersection(self.char.properties):
             raise HomeAssistantError(f"{self.address} has no writable FFE1 on FFE0. Check controller model.")
 
-    async def send(self, hass, frames, *, already_on=False):
+    async def send(self, hass, frames):
         warm = self.client is not None and self.client.is_connected
         # Only retry a stale cached link. A fresh connection already has two attempts.
         for attempt in range(2):
@@ -58,10 +58,8 @@ class Session:
                 async with asyncio.timeout(6 if reuse else 25):
                     if not reuse:
                         await self._connect(hass)
-                    # A cold start or explicit power command always sends the power frame.
-                    batch = frames[1:] if reuse and already_on and len(frames) > 1 else frames
                     response = "write-without-response" not in self.char.properties
-                    for packet in batch:
+                    for packet in frames:
                         wait = self.last_write + WRITE_INTERVAL - monotonic()
                         if wait > 0:
                             await asyncio.sleep(wait)
@@ -111,12 +109,12 @@ class Controller:
             self._cancel_idle()
             await self._session.close()
 
-    async def send(self, hass, frames, *, already_on=False):
+    async def send(self, hass, frames):
         async with self._lock:
             if self._removed:
                 return False
             self._cancel_idle()
-            await self._session.send(hass, frames, already_on=already_on)
+            await self._session.send(hass, frames)
             if not self._removed:
                 timer = asyncio.get_running_loop().call_later(
                     IDLE_SECONDS, lambda: hass.async_create_task(self._expire(timer))
