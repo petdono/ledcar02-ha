@@ -1,3 +1,4 @@
 {
-  "name": "LEDCAR-02 RGB Light"
+  "name": "LEDCAR-02 RGB Light",
+  "content_in_root": false
 }
